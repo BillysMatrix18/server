@@ -89,7 +89,7 @@ function kvAssetBucket(namespace: KVNamespace) {
 			const bytes = range ? value.slice(range.offset, range.offset + range.length) : value
 			const response = new Response(bytes)
 			return {
-				...object, range, body: response.body!,
+				...object, range, body: response.body!, writeHttpMetadata: object.writeHttpMetadata,
 				get bodyUsed() { return response.bodyUsed },
 				arrayBuffer: () => response.arrayBuffer(),
 				bytes: () => response.bytes(),
@@ -105,9 +105,14 @@ function kvAssetBucket(namespace: KVNamespace) {
 			const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
 			const checksum = btoa(String.fromCharCode(...hash))
 			if (options?.sha256) {
-				const supplied = typeof options.sha256 === 'string'
-					? options.sha256.toLowerCase()
-					: hex(new Uint8Array(options.sha256))
+				const suppliedHash = options.sha256
+				const toBytes = (value: ArrayBuffer | ArrayBufferView) =>
+					ArrayBuffer.isView(value)
+						? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+						: new Uint8Array(value)
+				const supplied = typeof suppliedHash === 'string'
+					? suppliedHash.toLowerCase()
+					: hex(toBytes(suppliedHash))
 				const actual = hex(hash)
 				if (supplied !== actual) throw new Error('Asset SHA-256 checksum does not match.')
 			}

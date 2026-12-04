@@ -81,7 +81,6 @@ jobs:
     env:
       RECFLARE_ASSET_STORAGE: kv
       RECFLARE_MAX_UPLOAD_BYTES: '20971520'
-      RECFLARE_MAX_API_UPLOAD_BYTES: '20971520'
 
     steps:
       - uses: actions/checkout@v5

@@ -234,6 +234,10 @@ if [ "$WORKERS_DEV" -eq 1 ] || [ "${RECFLARE_ASSET_STORAGE:-}" = kv ]; then
 				config.kv_namespaces.push({ binding: bucket.binding, id });
 			}
 			delete config.r2_buckets;
+			if (config.name === "api") {
+				config.vars ??= {};
+				config.vars.RECFLARE_MAX_API_UPLOAD_BYTES = 20 * 1024 * 1024;
+			}
 		}
 		await Bun.write(process.env.OUTPUT_CONFIG, JSON.stringify(config));
 	'
