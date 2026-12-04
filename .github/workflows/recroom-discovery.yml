@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.credentials.outputs.ready }}
+      storage_ready: ${{ steps.storage.outputs.ready }}
     steps:
       - id: credentials
         env:
@@ -33,6 +34,7 @@ jobs:
           fi
 
       - name: Check card-free backend access
+        id: storage
         if: steps.credentials.outputs.ready == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -54,22 +56,45 @@ jobs:
           fi
           echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           base="$cf/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          ready=true
           access() {
             if curl --fail --silent --max-time 15 --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/$2" |
               jq -e '.success == true' >/dev/null; then
               echo "$1: available"
             else
               echo "$1: unavailable with current token"
+              ready=false
             fi
           }
           access 'D1' d1/database
           access 'Workers KV' storage/kv/namespaces
           access 'Secrets Store' secrets_store/stores
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
           if [[ "$PHOTON_APP_ID" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
             echo 'Photon Realtime App ID: configured'
           else
             echo 'Photon Realtime App ID: missing or invalid'
           fi
+
+  storage:
+    name: Create card-free RecFlare storage
+    needs: access
+    if: needs.access.outputs.storage_ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Provision D1, KV, and Secrets Store
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RECFLARE_ASSET_STORAGE: kv
+        run: node .github/scripts/provision-recflare.mjs
 
   discovery:
     name: Deploy and verify Rec Room discovery

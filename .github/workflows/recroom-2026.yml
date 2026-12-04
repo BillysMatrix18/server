@@ -100,6 +100,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --child-concurrency=10
 
+      - name: Validate the Photon Realtime App ID
+        env:
+          PHOTON_APP_ID: ${{ secrets.RECFLARE_PHOTON_REALTIME_APP_ID || vars.RECFLARE_PHOTON_REALTIME_APP_ID }}
+        run: |
+          if [[ ! "$PHOTON_APP_ID" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+            echo '::error::Set RECFLARE_PHOTON_REALTIME_APP_ID to the ID of a Photon Realtime development app.'
+            exit 1
+          fi
+
       - name: Prepare Cloudflare storage
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

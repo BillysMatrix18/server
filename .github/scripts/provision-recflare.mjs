@@ -74,11 +74,6 @@ if (!token || !envFile) {
 	throw new Error('Expected the Cloudflare API token and GitHub Actions environment file.')
 }
 
-const photonApp = process.env.RECFLARE_PHOTON_REALTIME_APP_ID
-if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(photonApp ?? '')) {
-	throw new Error('Set RECFLARE_PHOTON_REALTIME_APP_ID to the ID of a Photon Realtime development app.')
-}
-
 if (!accountId) {
 	const accounts = await listPages('/accounts')
 	if (accounts.length !== 1) throw new Error('Set CLOUDFLARE_ACCOUNT_ID to select the intended Cloudflare account.')
