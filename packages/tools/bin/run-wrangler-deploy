@@ -188,20 +188,26 @@ EXTRA_VARS=$(recflare_vars)
 MINIFY="--minify"
 [ -n "$IS_VITE" ] && MINIFY=""
 
-# On workers.dev the Worker name determines its public hostname. Keep the generated
-# file beside the source config so relative paths and Vite assets still resolve.
+# Keep the generated config next to the source so relative Vite assets still resolve.
+WORKERS_DEV=0
 case "$DOMAIN" in
-	*.workers.dev)
-		RESOURCE_CONFIG="$CONFIG"
-		WORKERS_DEV_CONFIG="$(dirname "$CONFIG")/.wrangler.workers-dev.json"
-		trap '
-			rm -f "$WORKERS_DEV_CONFIG"
-			case "$RESOURCE_CONFIG" in
-				*/wrangler.generated.json|wrangler.generated.jsonc) rm -f "$RESOURCE_CONFIG" ;;
-			esac
-		' EXIT
-		INPUT_CONFIG="$CONFIG" OUTPUT_CONFIG="$WORKERS_DEV_CONFIG" EXPECTED_WORKER_NAME="$SUBDOMAIN" bun -e '
-			const config = Bun.JSONC.parse(await Bun.file(process.env.INPUT_CONFIG).text());
+	*.workers.dev) WORKERS_DEV=1 ;;
+	*) set -- --domain "$HOST" "$@" ;;
+esac
+
+if [ "$WORKERS_DEV" -eq 1 ] || [ "${RECFLARE_ASSET_STORAGE:-}" = kv ]; then
+	RESOURCE_CONFIG="$CONFIG"
+	MODE_CONFIG="$(dirname "$CONFIG")/.wrangler.deploy-mode.json"
+	trap '
+		rm -f "$MODE_CONFIG"
+		case "$RESOURCE_CONFIG" in
+			*/wrangler.generated.json|wrangler.generated.jsonc) rm -f "$RESOURCE_CONFIG" ;;
+		esac
+	' EXIT
+	INPUT_CONFIG="$CONFIG" OUTPUT_CONFIG="$MODE_CONFIG" EXPECTED_WORKER_NAME="$SUBDOMAIN" \
+		WORKERS_DEV="$WORKERS_DEV" ASSET_MODE="${RECFLARE_ASSET_STORAGE:-}" KV_IDS="${RECFLARE_KV:-}" bun -e '
+		const config = Bun.JSONC.parse(await Bun.file(process.env.INPUT_CONFIG).text());
+		if (process.env.WORKERS_DEV === "1") {
 			if (config.name !== process.env.EXPECTED_WORKER_NAME) {
 				throw new Error("The configured subdomain must match the Worker name on workers.dev");
 			}
@@ -212,12 +218,27 @@ case "$DOMAIN" in
 				...(config.compatibility_flags ?? []),
 				"global_fetch_strictly_public",
 			])];
-			await Bun.write(process.env.OUTPUT_CONFIG, JSON.stringify(config));
-		'
-		CONFIG="$WORKERS_DEV_CONFIG"
-		;;
-	*) set -- --domain "$HOST" "$@" ;;
-esac
+		}
+		if (process.env.ASSET_MODE === "kv" && config.r2_buckets?.length) {
+			const ids = JSON.parse(process.env.KV_IDS || "{}");
+			const namespace = {
+				"recflare-cdn": ids.RECFLARE_ASSET_CDN,
+				"recflare-img": ids.RECFLARE_ASSET_IMAGES,
+			};
+			config.kv_namespaces ??= [];
+			for (const bucket of config.r2_buckets) {
+				const id = namespace[bucket.bucket_name];
+				if (!/^[0-9a-f]{32}$/i.test(id || "")) {
+					throw new Error("Missing KV namespace ID for " + bucket.bucket_name);
+				}
+				config.kv_namespaces.push({ binding: bucket.binding, id });
+			}
+			delete config.r2_buckets;
+		}
+		await Bun.write(process.env.OUTPUT_CONFIG, JSON.stringify(config));
+	'
+	CONFIG="$MODE_CONFIG"
+fi
 
 # Deploy with wrangler using the extracted values as binding variables
 echo "Deploying worker $NAME version $VERSION to $HOST"

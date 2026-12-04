@@ -76,7 +76,7 @@ if (!token || !envFile) {
 
 const photonApp = process.env.RECFLARE_PHOTON_REALTIME_APP_ID
 if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(photonApp ?? '')) {
-	throw new Error('Set RECFLARE_PHOTON_REALTIME_APP_ID to a Photon Realtime application ID.')
+	throw new Error('Set RECFLARE_PHOTON_REALTIME_APP_ID to the ID of a Photon Realtime development app.')
 }
 
 if (!accountId) {
@@ -98,16 +98,19 @@ if (domain.endsWith('.workers.dev') && domain !== subdomain + '.workers.dev') {
 	throw new Error('RECFLARE_DOMAIN does not match this account’s workers.dev subdomain.')
 }
 
-let buckets
-try {
-	buckets = await listBuckets(base)
-} catch (error) {
-	throw new Error('R2 preflight failed. Check that R2 is enabled and the token can manage its buckets. ' + error.message)
-}
-for (const name of ['recflare-cdn', 'recflare-img']) {
-	if (!buckets.some(bucket => bucket.name === name)) {
-		await getOrCreate(async () => (await listBuckets(base)).find(bucket => bucket.name === name),
-			async () => (await request(base + '/r2/buckets', { name })).result)
+const useKvAssets = process.env.RECFLARE_ASSET_STORAGE === 'kv'
+if (!useKvAssets) {
+	let buckets
+	try {
+		buckets = await listBuckets(base)
+	} catch (error) {
+		throw new Error('R2 preflight failed. Check that R2 is enabled and the token can manage its buckets. ' + error.message)
+	}
+	for (const name of ['recflare-cdn', 'recflare-img']) {
+		if (!buckets.some(bucket => bucket.name === name)) {
+			await getOrCreate(async () => (await listBuckets(base)).find(bucket => bucket.name === name),
+				async () => (await request(base + '/r2/buckets', { name })).result)
+		}
 	}
 }
 
@@ -117,11 +120,16 @@ const database = await getOrCreate(
 	async () => (await request(d1Path, { name: 'recflare' })).result,
 )
 const kvPath = base + '/storage/kv/namespaces'
-const namespaceTitle = 'RECFLARE_PLAYER_SETTINGS'
-const namespace = await getOrCreate(
-	async () => findUnique(await listPages(kvPath), 'RecFlare KV namespace', entry => entry.title === namespaceTitle),
-	async () => (await request(kvPath, { title: namespaceTitle })).result,
-)
+const namespaceTitles = ['RECFLARE_PLAYER_SETTINGS']
+if (useKvAssets) namespaceTitles.push('RECFLARE_ASSET_CDN', 'RECFLARE_ASSET_IMAGES')
+const kvIds = {}
+for (const title of namespaceTitles) {
+	const namespace = await getOrCreate(
+		async () => findUnique(await listPages(kvPath), title + ' KV namespace', entry => entry.title === title),
+		async () => (await request(kvPath, { title })).result,
+	)
+	kvIds[title] = namespace.id
+}
 const storesPath = base + '/secrets_store/stores'
 const store = await getOrCreate(
 	async () => findUnique(await listPages(storesPath), 'Cloudflare Secrets Store', entry => Boolean(entry.id)),
@@ -150,7 +158,7 @@ await appendFile(envFile, [
 	'CLOUDFLARE_ACCOUNT_ID=' + accountId,
 	'RECFLARE_DOMAIN=' + domain,
 	'RECFLARE_D1=' + database.uuid,
-	'RECFLARE_KV=' + JSON.stringify({ RECFLARE_PLAYER_SETTINGS: namespace.id }),
+	'RECFLARE_KV=' + JSON.stringify(kvIds),
 	'RECFLARE_SECRETS_STORE=' + store.id,
 ].join('\n') + '\n')
 console.log('Cloudflare storage and binding resources are ready.')

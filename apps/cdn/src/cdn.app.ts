@@ -10,6 +10,8 @@ import {
 	withNotFound,
 	withOnError,
 	writeContentRange,
+	withKvAssetBindings,
+	withKvAssets,
 } from '@repo/hono-helpers'
 
 import loadingScreenTipData from '../static/loading-screen-tip-data.json'
@@ -154,6 +156,7 @@ async function serveConfig(c: Context<App>, name: string): Promise<Response | nu
 }
 
 const app = new Hono<App>()
+	.use('*', withKvAssets<App>())
 	.use(
 		'*',
 		// middleware
@@ -573,7 +576,7 @@ export default {
 		const url = new URL(request.url)
 		if (request.method === 'HEAD' && url.pathname.startsWith('/unityasset/')) {
 			const filename = decodeURIComponent(url.pathname.slice('/unityasset/'.length))
-			return studioUnityAssetHead(env, filename)
+			return studioUnityAssetHead(withKvAssetBindings(env), filename)
 		}
 		return app.fetch(request, env, executionCtx)
 	},

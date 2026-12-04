@@ -11,6 +11,7 @@ import {
 	withDefaultCors,
 	withNotFound,
 	withOnError,
+	withKvAssets,
 } from '@repo/hono-helpers'
 import {
 	can,
@@ -239,6 +240,7 @@ async function readUploadForm(
 }
 
 const app = new Hono<App>()
+	.use('*', withKvAssets<App>())
 	.use(
 		'*',
 		// middleware

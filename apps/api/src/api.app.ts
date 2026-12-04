@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi'
 import { useWorkersLogger } from 'workers-tagged-logger'
 
-import { withCleanSpec, withDefaultCors, withNotFound, withOnError } from '@repo/hono-helpers'
+import { withCleanSpec, withDefaultCors, withNotFound, withOnError, withKvAssets } from '@repo/hono-helpers'
 
 import { accountRoutes } from './routes/account'
 import { avatarRoutes } from './routes/avatar'
@@ -32,6 +32,7 @@ import type { App } from './context'
 
 // strict: false so trailing-slash routes (e.g. `/gifts/consume/`) match either form.
 const app = new Hono<App>({ strict: false })
+	.use('*', withKvAssets<App>())
 	.use(
 		'*',
 		// middleware

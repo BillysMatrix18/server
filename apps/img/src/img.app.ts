@@ -9,6 +9,7 @@ import {
 	withNotFound,
 	withOnError,
 	writeContentRange,
+	withKvAssets,
 } from '@repo/hono-helpers'
 
 import { imageBytes, json, ServiceStatus } from './openapi'
@@ -322,6 +323,7 @@ async function serveStaticAsset(
 }
 
 const app = new Hono<App>()
+	.use('*', withKvAssets<App>())
 	.use(
 		'*',
 		// middleware

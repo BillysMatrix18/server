@@ -105,6 +105,7 @@ import {
 	withDefaultCors,
 	withNotFound,
 	withOnError,
+	withKvAssets,
 } from '@repo/hono-helpers'
 import {
 	can,
@@ -1402,6 +1403,7 @@ const DEFAULT_SUGGESTION_COUNT = 10
 const NAME_SEARCH_MAX = 10
 
 const app = new Hono<App>()
+	.use('*', withKvAssets<App>())
 	.use(
 		'*',
 		// middleware

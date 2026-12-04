@@ -8,7 +8,7 @@ import {
 	getRoomCoOwnerIds,
 	getSubRoom,
 } from '@repo/domain'
-import { withDefaultCors, withNotFound, withOnError } from '@repo/hono-helpers'
+import { withDefaultCors, withNotFound, withOnError, withKvAssets } from '@repo/hono-helpers'
 import {
 	can,
 	PERMISSIONS,
@@ -166,6 +166,7 @@ async function postLocalCloudBuild(c: Context<App>) {
 }
 
 const app = new Hono<App>()
+	.use('*', withKvAssets<App>())
 	.use(
 		'*',
 		// middleware
