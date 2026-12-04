@@ -3,6 +3,8 @@ name: Rec Room 2026
 on:
   push:
     branches: [recroom-2026]
+    paths-ignore:
+      - '.github/workflows/recroom-discovery.yml'
   workflow_dispatch:
 
 permissions:
@@ -43,6 +45,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --child-concurrency=10
 
+      - name: Check the provisioning script
+        run: node --check .github/scripts/provision-recflare.mjs
+
       - name: Run backend regression tests
         run: just test
 
@@ -80,26 +85,22 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --child-concurrency=10
 
-      - name: Migrate and deploy RecFlare
+      - name: Prepare Cloudflare storage
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RECFLARE_DOMAIN: ${{ vars.RECFLARE_DOMAIN }}
-          RECFLARE_D1: ${{ vars.RECFLARE_D1 }}
-          RECFLARE_KV: ${{ vars.RECFLARE_KV }}
-          RECFLARE_SECRETS_STORE: ${{ vars.RECFLARE_SECRETS_STORE }}
+          RECFLARE_PHOTON_REALTIME_APP_ID: ${{ vars.RECFLARE_PHOTON_REALTIME_APP_ID }}
+        run: node .github/scripts/provision-recflare.mjs
+
+      - name: Migrate and deploy RecFlare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RECFLARE_PHOTON_REALTIME_APP_ID: ${{ vars.RECFLARE_PHOTON_REALTIME_APP_ID }}
           RECFLARE_SUPPORTED_GAME_VERSIONS: '20260323'
           RECFLARE_ROLLOUT_GAME_VERSIONS: 'off'
         run: |
           set -euo pipefail
-          for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN RECFLARE_DOMAIN RECFLARE_D1 RECFLARE_KV RECFLARE_SECRETS_STORE RECFLARE_PHOTON_REALTIME_APP_ID; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Missing deployment setting: $name"
-              exit 1
-            fi
-          done
-
           just migrate --env-mode=loose --concurrency=1
           just deploy --env-mode=loose -F notify
           just deploy --env-mode=loose -F auth
