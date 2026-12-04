@@ -63,6 +63,11 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[[:xdigit:]]{32}$ ]]; then
+            echo '::error::CLOUDFLARE_ACCOUNT_ID must be the 32-character Account ID from Workers & Pages.'
+            exit 1
+          fi
+
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
           subdomain="$(
             curl --fail --silent --show-error --max-time 20 \
