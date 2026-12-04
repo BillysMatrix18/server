@@ -1,0 +1,101 @@
+name: Rec Room 2026
+
+on:
+  push:
+    branches: [recroom-2026]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recroom-2026-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Build and test the 2026 backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install Just
+        uses: extractions/setup-just@v3
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --child-concurrency=10
+
+      - name: Run backend regression tests
+        run: just test
+
+      - name: Build backend
+        run: just build
+
+  deploy:
+    name: Deploy to Cloudflare
+    if: github.ref_name == 'recroom-2026' && vars.RECFLARE_DEPLOY_ENABLED == 'true'
+    needs: backend
+    runs-on: ubuntu-latest
+    environment: recroom-2026
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: extractions/setup-just@v3
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --child-concurrency=10
+
+      - name: Migrate and deploy RecFlare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RECFLARE_DOMAIN: ${{ vars.RECFLARE_DOMAIN }}
+          RECFLARE_D1: ${{ vars.RECFLARE_D1 }}
+          RECFLARE_KV: ${{ vars.RECFLARE_KV }}
+          RECFLARE_SECRETS_STORE: ${{ vars.RECFLARE_SECRETS_STORE }}
+          RECFLARE_PHOTON_REALTIME_APP_ID: ${{ vars.RECFLARE_PHOTON_REALTIME_APP_ID }}
+          RECFLARE_SUPPORTED_GAME_VERSIONS: '20260323'
+          RECFLARE_ROLLOUT_GAME_VERSIONS: 'off'
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN RECFLARE_DOMAIN RECFLARE_D1 RECFLARE_KV RECFLARE_SECRETS_STORE RECFLARE_PHOTON_REALTIME_APP_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing deployment setting: $name"
+              exit 1
+            fi
+          done
+
+          just migrate --env-mode=loose --concurrency=1
+          just deploy --env-mode=loose -F notify
+          just deploy --env-mode=loose -F auth
+          just deploy --env-mode=loose
