@@ -25,11 +25,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [[ -n "$CLOUDFLARE_ACCOUNT_ID" && -n "$CLOUDFLARE_API_TOKEN" ]]; then
+          if [[ -n "$CLOUDFLARE_API_TOKEN" ]]; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Waiting for the two Cloudflare repository secrets.'
+            echo '::notice::Waiting for the Cloudflare API token repository secret.'
           fi
 
   discovery:
@@ -63,11 +63,24 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            if ! CLOUDFLARE_ACCOUNT_ID="$(
+              curl --fail --silent --show-error --max-time 20 \
+                --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "https://api.cloudflare.com/client/v4/accounts?per_page=5" |
+                jq -er '.result | select(length == 1) | .[0].id'
+            )"; then
+              echo '::error::Cloudflare did not return one account. Add CLOUDFLARE_ACCOUNT_ID as a repository secret.'
+              exit 1
+            fi
+            export CLOUDFLARE_ACCOUNT_ID
+          fi
           if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[[:xdigit:]]{32}$ ]]; then
             echo '::error::CLOUDFLARE_ACCOUNT_ID must be the 32-character Account ID from Workers & Pages.'
             exit 1
           fi
 
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
           subdomain="$(
             curl --fail --silent --show-error --max-time 20 \
