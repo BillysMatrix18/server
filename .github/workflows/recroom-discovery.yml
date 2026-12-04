@@ -32,6 +32,45 @@ jobs:
             echo '::notice::Waiting for the Cloudflare API token repository secret.'
           fi
 
+      - name: Check card-free backend access
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PHOTON_APP_ID: ${{ secrets.RECFLARE_PHOTON_REALTIME_APP_ID || vars.RECFLARE_PHOTON_REALTIME_APP_ID }}
+        run: |
+          set -euo pipefail
+          cf="https://api.cloudflare.com/client/v4"
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            CLOUDFLARE_ACCOUNT_ID="$(
+              curl --fail --silent --show-error --max-time 20 \
+                --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$cf/accounts?per_page=5" |
+                jq -er '.result | select(length == 1) | .[0].id'
+            )"
+          fi
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[[:xdigit:]]{32}$ ]]; then
+            echo '::error::Cloudflare Account ID is invalid.'
+            exit 1
+          fi
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          base="$cf/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          access() {
+            if curl --fail --silent --max-time 15 --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/$2" |
+              jq -e '.success == true' >/dev/null; then
+              echo "$1: available"
+            else
+              echo "$1: unavailable with current token"
+            fi
+          }
+          access 'D1' d1/database
+          access 'Workers KV' storage/kv/namespaces
+          access 'Secrets Store' secrets_store/stores
+          if [[ "$PHOTON_APP_ID" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+            echo 'Photon Realtime App ID: configured'
+          else
+            echo 'Photon Realtime App ID: missing or invalid'
+          fi
+
   discovery:
     name: Deploy and verify Rec Room discovery
     needs: access
