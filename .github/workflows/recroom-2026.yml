@@ -73,7 +73,7 @@ jobs:
 
   deploy:
     name: Deploy to Cloudflare
-    if: github.ref_name == 'recroom-2026' && vars.RECFLARE_DEPLOY_ENABLED == 'true'
+    if: github.ref_name == 'recroom-2026'
     needs: backend
     runs-on: ubuntu-latest
     environment: recroom-2026
@@ -104,7 +104,9 @@ jobs:
         env:
           PHOTON_APP_ID: ${{ secrets.RECFLARE_PHOTON_REALTIME_APP_ID || vars.RECFLARE_PHOTON_REALTIME_APP_ID }}
         run: |
-          if [[ ! "$PHOTON_APP_ID" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+          if [[ -z "$PHOTON_APP_ID" ]]; then
+            echo '::notice::Photon Realtime is pending. The HTTP backend can deploy without it.'
+          elif [[ ! "$PHOTON_APP_ID" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
             echo '::error::Set RECFLARE_PHOTON_REALTIME_APP_ID to the ID of a Photon Realtime development app.'
             exit 1
           fi
@@ -125,7 +127,25 @@ jobs:
           RECFLARE_ROLLOUT_GAME_VERSIONS: 'off'
         run: |
           set -euo pipefail
+          # Economy and rooms migrate tables that depend on API and account schemas.
+          just migrate --env-mode=loose -F api
+          just migrate --env-mode=loose -F auth
           just migrate --env-mode=loose --concurrency=1
           just deploy --env-mode=loose -F notify
           just deploy --env-mode=loose -F auth
           just deploy --env-mode=loose
+
+      - name: Verify the live 2026 endpoints
+        run: |
+          set -euo pipefail
+          fetch_json() {
+            curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 20 \
+              --user-agent 'RecFlare deployment check/1.0' "$1"
+          }
+          fetch_json "https://ns.$RECFLARE_DOMAIN/" | jq -e --arg domain "$RECFLARE_DOMAIN" '
+            .Auth == ("https://auth." + $domain) and
+            .Matchmaking == ("https://match." + $domain)'
+          fetch_json "https://api.$RECFLARE_DOMAIN/api/versioncheck/v4?v=20260323.14" |
+            jq -e '.VersionStatus == 0'
+          fetch_json "https://api.$RECFLARE_DOMAIN/api/versioncheck/v4?v=20000101.01" |
+            jq -e '.VersionStatus == 1'
