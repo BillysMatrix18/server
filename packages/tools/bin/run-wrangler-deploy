@@ -188,6 +188,37 @@ EXTRA_VARS=$(recflare_vars)
 MINIFY="--minify"
 [ -n "$IS_VITE" ] && MINIFY=""
 
+# On workers.dev the Worker name determines its public hostname. Keep the generated
+# file beside the source config so relative paths and Vite assets still resolve.
+case "$DOMAIN" in
+	*.workers.dev)
+		RESOURCE_CONFIG="$CONFIG"
+		WORKERS_DEV_CONFIG="$(dirname "$CONFIG")/.wrangler.workers-dev.json"
+		trap '
+			rm -f "$WORKERS_DEV_CONFIG"
+			case "$RESOURCE_CONFIG" in
+				*/wrangler.generated.json|wrangler.generated.jsonc) rm -f "$RESOURCE_CONFIG" ;;
+			esac
+		' EXIT
+		INPUT_CONFIG="$CONFIG" OUTPUT_CONFIG="$WORKERS_DEV_CONFIG" EXPECTED_WORKER_NAME="$SUBDOMAIN" bun -e '
+			const config = Bun.JSONC.parse(await Bun.file(process.env.INPUT_CONFIG).text());
+			if (config.name !== process.env.EXPECTED_WORKER_NAME) {
+				throw new Error("The configured subdomain must match the Worker name on workers.dev");
+			}
+			delete config.routes;
+			config.workers_dev = true;
+			config.preview_urls = false;
+			config.compatibility_flags = [...new Set([
+				...(config.compatibility_flags ?? []),
+				"global_fetch_strictly_public",
+			])];
+			await Bun.write(process.env.OUTPUT_CONFIG, JSON.stringify(config));
+		'
+		CONFIG="$WORKERS_DEV_CONFIG"
+		;;
+	*) set -- --domain "$HOST" "$@" ;;
+esac
+
 # Deploy with wrangler using the extracted values as binding variables
 echo "Deploying worker $NAME version $VERSION to $HOST"
 # $EXTRA_VARS is intentionally unquoted — it's a flag list to word-split, and no knob value
@@ -199,6 +230,5 @@ wrangler deploy \
 	--var DOMAIN:"$DOMAIN" \
 	--var SUBDOMAINS:"$SUBDOMAINS_JSON" \
 	$EXTRA_VARS \
-	--domain "$HOST" \
 	$MINIFY \
 	"$@"

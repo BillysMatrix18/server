@@ -46,8 +46,13 @@ jobs:
       - name: Run backend regression tests
         run: just test
 
-      - name: Build backend
+      - name: Build the site and shared packages
         run: just build
+
+      - name: Bundle the discovery Worker for workers.dev
+        env:
+          RECFLARE_DOMAIN: dry-run-account.workers.dev
+        run: just deploy --env-mode=loose -F ns -- --dry-run
 
   deploy:
     name: Deploy to Cloudflare
